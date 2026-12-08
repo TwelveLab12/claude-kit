@@ -2,7 +2,7 @@
 
 Chaque version est lue par `/claude-kit:sync` pour expliquer à un projet ce qui change.
 
-## 0.17.0 — 2026-12-09
+## 0.17.0 — 2026-12-08
 
 **Aucune action manuelle sans le module `supabase`.** Le sync met à jour
 `.claude/kit/playwright.md` (un paragraphe sur `.env.development.local`) s'il n'a pas été modifié.
