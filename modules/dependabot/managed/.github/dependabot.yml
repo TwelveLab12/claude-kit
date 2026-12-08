@@ -10,7 +10,11 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    # @types/node suit la version de Node du projet (.nvmrc), pas la dernière publiée : la
+{{#if supabase}}        # La CLI Supabase fixe les images Docker de la base locale : chaque montée a sa propre PR,
+        # testée par le job supabase.
+        exclude-patterns:
+          - "supabase"
+{{/if}}    # @types/node suit la version de Node du projet (.nvmrc), pas la dernière publiée : la
     # majeure change avec la version de Node, pas par une PR Dependabot.
     ignore:
       - dependency-name: "@types/node"

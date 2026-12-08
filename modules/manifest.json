@@ -8,6 +8,7 @@
     "vitest",
     "playwright",
     "a11y",
+    "supabase",
     "docs-adr",
     "github-ci",
     "vercel-check",

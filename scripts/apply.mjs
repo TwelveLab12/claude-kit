@@ -420,7 +420,92 @@ function renderCi(selected, vars) {
       ...playwrightReport("a11y-report"),
     );
   }
+
+  if (selected.has("supabase")) {
+    lines.push("", ...supabaseJob(setup));
+    if (selected.has("playwright")) {
+      lines.push(
+        ...supabaseVariables(),
+        "",
+        "      - run: pnpm build",
+        ...playwrightInstall,
+        "",
+        "      - run: pnpm test:e2e --grep @supabase",
+        ...playwrightReport("supabase-report"),
+      );
+    }
+  }
   return lines.join("\n") + "\n";
+}
+
+// Services of the local stack the job does not need: only the database, the API, auth and their
+// gateway (Kong) serve the tests.
+const SUPABASE_EXCLUDED = [
+  "studio",
+  "postgres-meta",
+  "mailpit",
+  "imgproxy",
+  "edge-runtime",
+  "logflare",
+  "vector",
+  "realtime",
+  "storage-api",
+  "supavisor",
+];
+
+// The `supabase` job (ADR 0013): a local, disposable database, separate from `build`, which keeps
+// testing the app without Supabase, and from the Vercel status (ADR 0010). The types check calls
+// `pnpm db:types` (the project owns the path, ADR 0008) and reads `git status --porcelain`, which
+// also sees a types file never committed, unlike `git diff --exit-code`.
+function supabaseJob(setup) {
+  return [
+    "  # Base Supabase locale et jetable (module supabase) : types de la base comparés aux migrations,",
+    "  # puis e2e @supabase sur un build qui la vise. Le job build teste l'application sans Supabase.",
+    "  # Ne bloque le merge qu'une fois déclaré obligatoire dans la protection de branche GitHub.",
+    "  supabase:",
+    "    runs-on: ubuntu-latest",
+    `    timeout-minutes: ${JOB_TIMEOUT_MINUTES}`,
+    "    permissions:",
+    "      contents: read",
+    "    steps:",
+    "      - uses: actions/checkout@v7",
+    "",
+    ...setup,
+    "",
+    "      # Seuls la base, l'API, l'auth et leur passerelle servent aux tests.",
+    "      - name: Supabase local",
+    `        run: pnpm exec supabase start -x ${SUPABASE_EXCLUDED.join(",")}`,
+    "",
+    "      # Les types se déduisent des migrations que cette base vient d'appliquer : db:types ne doit",
+    "      # rien changer. git status voit aussi un fichier de types jamais committé.",
+    "      - name: Types de la base à jour",
+    "        run: |",
+    "          pnpm db:types",
+    '          if [ -n "$(git status --porcelain)" ]; then',
+    "            git status --porcelain",
+    '            echo "::error::Types de la base périmés ou absents : pnpm db:start, pnpm db:types, puis committer le résultat."',
+    "            exit 1",
+    "          fi",
+  ];
+}
+
+// Local keys are public, the same for every local database: nothing to mask. Without the URL or
+// the key, the @supabase specs would be skipped and the job would stay green: the step fails.
+function supabaseVariables() {
+  return [
+    "",
+    "      # Clés locales publiques, les mêmes pour toute base locale. Sans URL ni clé, les tests",
+    "      # @supabase seraient sautés et le job resterait vert : l'étape échoue plutôt.",
+    "      - name: Variables de la base locale",
+    "        run: |",
+    '          eval "$(pnpm exec supabase status -o env)"',
+    '          if [ -z "${API_URL:-}" ] || [ -z "${PUBLISHABLE_KEY:-}" ]; then',
+    '            echo "::error::supabase status -o env ne fournit pas API_URL et PUBLISHABLE_KEY : les tests @supabase seraient sautés."',
+    "            exit 1",
+    "          fi",
+    '          echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"',
+    '          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$PUBLISHABLE_KEY" >> "$GITHUB_ENV"',
+  ];
 }
 
 function renderPrettierrc(selected, vars) {
@@ -576,6 +661,30 @@ function sortKeys(object) {
 
 // ---------------------------------------------------------------------------------------------
 // Apply
+
+// The dev dependencies the modules want and the project lacks, with the commands that install
+// them. A version already present is never touched (ADR 0006). `devDependenciesExact` gets `-E`:
+// the version of the `latest` tag, written without a range (ADR 0013, e.g. the Supabase CLI).
+function installPlan(mods, selected, pkg) {
+  const present = new Set([
+    ...Object.keys(pkg.dependencies ?? {}),
+    ...Object.keys(pkg.devDependencies ?? {}),
+  ]);
+  const missing = (deps) => [...new Set(deps)].filter((dep) => !present.has(dep));
+  const exact = missing(mods.flatMap((m) => m.devDependenciesExact ?? []));
+  const ranged = missing(
+    mods.flatMap((m) => [
+      ...(m.devDependencies ?? []),
+      ...Object.entries(m.devDependenciesIf ?? {}).flatMap(([id, deps]) =>
+        selected.has(id) ? deps : [],
+      ),
+    ]),
+  ).filter((dep) => !exact.includes(dep));
+  const commands = [];
+  if (ranged.length) commands.push(`pnpm add -D ${ranged.join(" ")}`);
+  if (exact.length) commands.push(`pnpm add -D -E ${exact.join(" ")}`);
+  return { installed: [...ranged, ...exact], commands };
+}
 
 // Node 24 keeps a failed resolution for the whole process: a package missing at the first try
 // (Prettier during `create`, installed after the first files are written) would never be found.
@@ -880,7 +989,11 @@ async function applyModules(target, mods, baseVars, { fresh, dryRun, install }) 
   };
   for (const mod of mods) {
     for (const [key, value] of Object.entries(mod.packageJson ?? {})) syncKey([key], value);
-    for (const [key, value] of Object.entries(mod.scripts ?? {})) syncKey(["scripts", key], value);
+    // Scripts go through the templating, like files: a path under {{src}}, a step that needs
+    // another module ({{#if prettier}}).
+    for (const [key, value] of Object.entries(mod.scripts ?? {})) {
+      syncKey(["scripts", key], render(value));
+    }
   }
   // engines.node: the major Vercel deploys, since it ignores .nvmrc (ADR 0011). Same nodeVersion
   // as .nvmrc; an alias without a major (`lts/*`) gets no key.
@@ -892,20 +1005,10 @@ async function applyModules(target, mods, baseVars, { fresh, dryRun, install }) 
 
   // 4. Dependencies: only what is missing, at @latest (versions that come with Next are left to
   //    create-next-app, which pins mutually compatible ones).
-  const present = new Set([
-    ...Object.keys(pkg.dependencies ?? {}),
-    ...Object.keys(pkg.devDependencies ?? {}),
-  ]);
-  const wanted = mods.flatMap((m) => [
-    ...(m.devDependencies ?? []),
-    ...Object.entries(m.devDependenciesIf ?? {}).flatMap(([id, deps]) =>
-      selected.has(id) ? deps : [],
-    ),
-  ]);
-  const missing = [...new Set(wanted)].filter((dep) => !present.has(dep));
-  if (missing.length) {
-    report.installed = missing;
-    if (install && !dryRun) run(`pnpm add -D ${missing.join(" ")}`, target);
+  const dependencies = installPlan(mods, selected, pkg);
+  if (dependencies.installed.length) {
+    report.installed = dependencies.installed;
+    if (install && !dryRun) for (const cmd of dependencies.commands) run(cmd, target);
   }
 
   // 5. Post-install commands. Those flagged `last` (formatting) run once every file is written.
@@ -1119,6 +1222,7 @@ export {
   resolveSelection,
   loadModules,
   applyModules,
+  installPlan,
   loadProjectPrettier,
   nodeTypesStatus,
   nodeRuntimeStatus,

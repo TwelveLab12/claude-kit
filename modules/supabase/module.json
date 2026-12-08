@@ -1,0 +1,26 @@
+{
+  "id": "supabase",
+  "title": "Supabase local (base jetable)",
+  "description": "CLI Supabase en version exacte, base locale et jetable (Docker) pour le dev et les tests, scripts db:*, test de sécurité par ligne des migrations (PGlite, sans Docker), job CI séparé : types de la base à jour et e2e @supabase.",
+  "group": "tests",
+  "default": false,
+  "devDependenciesExact": [
+    "supabase"
+  ],
+  "devDependenciesIf": {
+    "vitest": [
+      "@electric-sql/pglite"
+    ]
+  },
+  "scripts": {
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "db:status": "supabase status",
+    "db:types": "mkdir -p {{src}}lib/supabase && supabase gen types typescript > {{src}}lib/supabase/database.types.ts{{#if prettier}} && prettier --write {{src}}lib/supabase/database.types.ts{{/if}}"
+  },
+  "gitignore": [
+    "/supabase/.branches/",
+    "/supabase/.temp/"
+  ]
+}

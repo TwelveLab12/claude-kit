@@ -1,0 +1,16 @@
+# Local, disposable Supabase (`{{run}} db:start`), described for the Supabase CLI. Only the project's
+# own settings are written: everything else keeps the defaults of the installed CLI.
+# Reference: https://supabase.com/docs/guides/local-development/cli/config
+# This file describes the LOCAL database: never `supabase config push` (.claude/kit/supabase.md).
+
+# Tells apart the stacks of several projects on the same machine (Docker container names).
+project_id = "{{projectName}}"
+
+[api]
+# A table, view or function of `public` is only reachable through the API once its migration grants
+# it (GRANT), as on hosted projects since 2026-10-30.
+auto_expose_new_tables = false
+
+[db]
+# Postgres major of the hosted project (`SHOW server_version;`): keep them aligned.
+major_version = 17
