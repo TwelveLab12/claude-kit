@@ -72,6 +72,19 @@ argument-hint: "[+module] [-module] [node=<majeure>]"
      encore ce mode mais ne le propose plus. Le signaler, sans rien changer.
 4. **Appliquer** après accord : même commande sans `--dry-run`, puis reprendre à la main ce qui a
    été retenu dans `drifts`, `proposals`, `conflicts` et `missing`.
+
+   Avec `+supabase` (ADR 0013 du kit) :
+   - la CLI est installée en version exacte, sauf si le projet l'a déjà : sa version est gardée ;
+   - le job CI `supabase` échoue tant que le fichier de types n'est pas committé. Si Docker répond
+     (`docker info`), lancer `pnpm db:start` puis `pnpm db:types`. Si les ports par défaut sont pris
+     par la base locale d'un autre projet, ne pas l'arrêter : changer les ports de
+     `supabase/config.toml`, ou demander. Sans Docker, donner ces deux commandes à l'utilisateur ;
+   - si `.env.local` contient des valeurs Supabase destinées à `pnpm dev`, proposer de les déplacer
+     dans `.env.development.local` (`.claude/kit/playwright.md`) ;
+   - un workflow propre au projet qui démarrait déjà Supabase (pilote) double le job `supabase` :
+     proposer de le retirer dans la même PR ;
+   - rappeler de déclarer le check `supabase` obligatoire dans la protection de `main`, ou le faire
+     après accord explicite.
 5. **Vérifier** : baseline avant la PR (`.claude/kit/core.md`, tel que le sync vient de l'écrire).
 6. **Commits** : un commit pour ce que le sync a écrit, base et lock compris
    (`chore: sync claude-kit <ancienne> → <nouvelle>`), un commit séparé par reprise à la main, puis
