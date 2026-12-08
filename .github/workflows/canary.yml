@@ -1,9 +1,10 @@
 # Canary : génère chaque semaine un projet neuf avec TOUS les modules sur les dernières versions
 # (create-next-app@latest, outils @latest), puis lance la chaîne complète. Si un standard de
 # l'écosystème bouge (majeure, option dépréciée, défaut de CLI qui change…), on le sait avant de
-# scaffolder un vrai projet. Un second job synchronise un projet généré avec la version précédente
-# du kit (montée de version). Tourne aussi sur chaque PR du kit. Un échec planifié est relancé une
-# fois, puis signalé par une issue : voir canary-retry.yml.
+# scaffolder un vrai projet. Un deuxième job rejoue avec Docker le job `supabase` du ci.yml généré,
+# et un troisième synchronise un projet généré avec la version précédente du kit (montée de
+# version). Tourne aussi sur chaque PR du kit. Un échec planifié est relancé une fois, puis signalé
+# par une issue : voir canary-retry.yml.
 name: Canary
 
 on:
@@ -73,6 +74,71 @@ jobs:
           pnpm test
           pnpm exec playwright install --with-deps chromium
           pnpm test:e2e:ci
+
+      # Module supabase, sans Docker (ADR 0013) : le test de sécurité par ligne doit détecter une
+      # table de public sans RLS, pas seulement laisser passer un projet sans migration. Le
+      # déclencheur ensure_rls de la doc Supabase, appliqué avant elle, doit la couvrir : la règle
+      # du module y renvoie, et PGlite doit exécuter les déclencheurs d'événements.
+      - name: Le test de sécurité par ligne détecte une table exposée
+        working-directory: ${{ runner.temp }}/canary
+        run: |
+          mkdir -p supabase/migrations
+          cat > supabase/migrations/20000101000100_secrets.sql <<'EOF'
+          create table public.secrets (id bigint primary key, value text);
+          grant select on public.secrets to anon;
+          EOF
+          if pnpm test > "$RUNNER_TEMP/rls.log" 2>&1; then
+            cat "$RUNNER_TEMP/rls.log"
+            echo "pnpm test passe alors qu'une table de public n'a pas la sécurité par ligne"
+            exit 1
+          fi
+          grep -q "tables without row level security" "$RUNNER_TEMP/rls.log" \
+            && grep -qE "\"secrets\"|'secrets'" "$RUNNER_TEMP/rls.log" \
+            || { cat "$RUNNER_TEMP/rls.log"; exit 1; }
+          cat > supabase/migrations/20000101000000_ensure_rls.sql <<'EOF'
+          create or replace function public.rls_auto_enable() returns event_trigger
+          language plpgsql security definer set search_path = pg_catalog as $$
+          declare
+            cmd record;
+          begin
+            for cmd in
+              select * from pg_event_trigger_ddl_commands()
+              where command_tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+                and object_type in ('table', 'partitioned table')
+            loop
+              if cmd.schema_name = 'public' then
+                execute format('alter table if exists %s enable row level security', cmd.object_identity);
+              end if;
+            end loop;
+          end;
+          $$;
+          create event trigger ensure_rls on ddl_command_end
+            when tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+            execute function public.rls_auto_enable();
+          EOF
+          if ! pnpm test > "$RUNNER_TEMP/rls.log" 2>&1; then
+            cat "$RUNNER_TEMP/rls.log"
+            echo "Le déclencheur ensure_rls, appliqué avant la table, ne la couvre pas sous PGlite"
+            exit 1
+          fi
+          rm supabase/migrations/20000101000000_ensure_rls.sql supabase/migrations/20000101000100_secrets.sql
+          rmdir --ignore-fail-on-non-empty supabase/migrations
+
+      # Les tests @supabase peuvent écrire : une URL qui n'est pas locale doit les faire échouer.
+      - name: La spec @supabase refuse une base non locale
+        working-directory: ${{ runner.temp }}/canary
+        env:
+          CI: "true"
+          NEXT_PUBLIC_SUPABASE_URL: https://abcdefghijklmnop.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_canary
+        run: |
+          if pnpm exec playwright test e2e/supabase.spec.ts --retries=0 --reporter=line > "$RUNNER_TEMP/guard.log" 2>&1; then
+            cat "$RUNNER_TEMP/guard.log"
+            echo "La spec @supabase accepte une base hébergée"
+            exit 1
+          fi
+          grep -q "Refusing a non-local Supabase (abcdefghijklmnop.supabase.co)" "$RUNNER_TEMP/guard.log" \
+            || { cat "$RUNNER_TEMP/guard.log"; exit 1; }
 
       # Le test de focus doit détecter un défaut, pas seulement laisser passer un projet sain (#5) :
       # sans le bloc claude-kit de globals.css, les liens n'ont plus que le contour par défaut
@@ -358,6 +424,116 @@ jobs:
           node "$GITHUB_WORKSPACE/scripts/apply.mjs" apply . --from-lock --no-install \
             | sed -n '/claude-kit report/,$p' | tail -n +2 > report.json
           node -e 'const r=require("./report.json"); if (r.written.length) { console.error("Sync non idempotent:", r.written); process.exit(1); }'
+
+  # Module supabase avec Docker (ADR 0013) : le job `supabase` du ci.yml généré est rejoué étape par
+  # étape, scripts tels que le kit les a rendus (.github/canary/ci-step.mjs). Il doit échouer sur
+  # des types jamais committés, passer une fois les types committés, faire tourner les e2e
+  # @supabase sur un build qui vise la base locale, puis échouer sur des types périmés après une
+  # migration.
+  supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: latest
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: Scaffold (supabase et les modules que son job utilise)
+        run: |
+          git config --global user.name "claude-kit canary"
+          git config --global user.email "canary@users.noreply.github.com"
+          git config --global init.defaultBranch main
+          node scripts/apply.mjs create "$RUNNER_TEMP/supabase" \
+            --modules prettier,eslint,vitest,playwright,supabase,github-ci \
+            --var owner=TwelveLab12 --var boardNumber=1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: ${{ runner.temp }}/supabase/.nvmrc
+
+      - name: Base locale, types jamais committés
+        working-directory: ${{ runner.temp }}/supabase
+        run: |
+          step() { node "$GITHUB_WORKSPACE/.github/canary/ci-step.mjs" --run .github/workflows/ci.yml supabase "$1"; }
+          git add -A
+          git commit -qn -m "projet généré"
+          step "Supabase local"
+          if step "Types de la base à jour" > "$RUNNER_TEMP/types.log" 2>&1; then
+            cat "$RUNNER_TEMP/types.log"
+            echo "L'étape des types passe sans fichier de types committé"
+            exit 1
+          fi
+          grep -q '^?? src/lib/' "$RUNNER_TEMP/types.log" \
+            && grep -q "::error::Types de la base" "$RUNNER_TEMP/types.log" \
+            || { cat "$RUNNER_TEMP/types.log"; exit 1; }
+
+      # Le fichier généré passe la baseline tel quel : typecheck, Prettier, ESLint.
+      - name: Types committés, baseline et étape verte
+        working-directory: ${{ runner.temp }}/supabase
+        run: |
+          step() { node "$GITHUB_WORKSPACE/.github/canary/ci-step.mjs" --run .github/workflows/ci.yml supabase "$1"; }
+          git add -A
+          git commit -qn -m "types de la base"
+          pnpm typecheck
+          pnpm format:check
+          pnpm lint:ci
+          pnpm test
+          step "Types de la base à jour"
+
+      # Variables écrites dans un fichier à part : le GITHUB_ENV du runner les passerait aux étapes
+      # suivantes. Le test @supabase doit tourner, pas être sauté.
+      - name: e2e @supabase sur la base locale
+        working-directory: ${{ runner.temp }}/supabase
+        env:
+          CI: "true"
+        run: |
+          step() { node "$GITHUB_WORKSPACE/.github/canary/ci-step.mjs" --run .github/workflows/ci.yml supabase "$1"; }
+          export GITHUB_ENV="$RUNNER_TEMP/supabase.env"
+          : > "$GITHUB_ENV"
+          step "Variables de la base locale"
+          set -a
+          . "$GITHUB_ENV"
+          set +a
+          pnpm build
+          pnpm exec playwright install --with-deps chromium
+          pnpm test:e2e --grep @supabase --reporter=line | tee "$RUNNER_TEMP/e2e.log"
+          if grep -q skipped "$RUNNER_TEMP/e2e.log" || ! grep -qE "[0-9]+ passed" "$RUNNER_TEMP/e2e.log"; then
+            echo "Les tests @supabase n'ont pas tourné sur la base locale"
+            exit 1
+          fi
+
+      # `migration new` lit le SQL sur son entrée standard hors terminal : /dev/null, comme le dit la
+      # règle du module.
+      - name: Types périmés après une migration
+        working-directory: ${{ runner.temp }}/supabase
+        run: |
+          step() { node "$GITHUB_WORKSPACE/.github/canary/ci-step.mjs" --run .github/workflows/ci.yml supabase "$1"; }
+          pnpm exec supabase migration new notes < /dev/null
+          migration=$(ls supabase/migrations/*_notes.sql)
+          cat > "$migration" <<'EOF'
+          create table public.notes (id bigint generated always as identity primary key, body text);
+          alter table public.notes enable row level security;
+          grant select on public.notes to authenticated;
+          EOF
+          git add -A
+          git commit -qn -m "migration sans types"
+          pnpm db:reset < /dev/null
+          if step "Types de la base à jour" > "$RUNNER_TEMP/types.log" 2>&1; then
+            cat "$RUNNER_TEMP/types.log"
+            echo "L'étape des types passe alors qu'une migration a changé la base"
+            exit 1
+          fi
+          grep -q '^ M src/lib/supabase/database.types.ts' "$RUNNER_TEMP/types.log" \
+            && grep -q "::error::Types de la base" "$RUNNER_TEMP/types.log" \
+            || { cat "$RUNNER_TEMP/types.log"; exit 1; }
 
   # Montée de version (ADR 0008) : un projet généré avec la version précédente du kit (le plus haut
   # tag v* inférieur à la version de plugin.json) est synchronisé avec le code courant, passe la
