@@ -9,6 +9,10 @@
 - `test:e2e` en local ne reproduit pas la CI : serveur de dev, tests en parallèle, aucun réessai.
   `test:e2e:ci` la reproduit (`next start` sur le build, un seul processus, deux réessais). Arrêter
   le serveur de dev avant de le lancer : en mode CI, Playwright refuse un port 3000 déjà occupé.
+- `test:e2e:ci` ne reproduit la CI que si la build lit le même environnement. `next build` lit
+  `.env.local`, mais pas `.env.development.local`. Une valeur destinée au seul serveur de dev (base
+  locale, clé de test) va dans `.env.development.local` : dans `.env.local`, `test:e2e:ci`
+  testerait une autre application que la CI.
 - Un test qui ne passe qu'après un réessai passe la CI sans se voir. Après avoir ajouté ou modifié
   une spec, la lancer plusieurs fois sans réessai :
   `{{run}} test:e2e:ci --repeat-each=3 --retries=0 e2e/<spec>.spec.ts`. Un seul échec signale un
