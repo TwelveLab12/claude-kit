@@ -2,6 +2,93 @@
 
 Chaque version est lue par `/claude-kit:sync` pour expliquer à un projet ce qui change.
 
+## 0.17.0 — 2026-12-08
+
+**Aucune action manuelle sans le module `supabase`.** Le sync met à jour
+`.claude/kit/playwright.md` (un paragraphe sur `.env.development.local`) s'il n'a pas été modifié.
+
+**Avec `/claude-kit:sync +supabase`, quatre gestes après le sync :**
+
+1. `pnpm db:start`, puis `pnpm db:types`, et committer `src/lib/supabase/database.types.ts`. Sans
+   ce fichier, le job `supabase` échoue.
+2. Déclarer le check `supabase` obligatoire dans la protection de `main` (réglage GitHub, hors du
+   dépôt).
+3. Déplacer de `.env.local` vers `.env.development.local` les valeurs Supabase destinées à
+   `pnpm dev`.
+4. Retirer un workflow propre au projet qui démarrait déjà Supabase (pilote de workout-manager) :
+   il double le job `supabase`.
+
+Une CLI Supabase déjà installée garde sa version. Un `supabase/config.toml` ou un `.env.example` qui
+existe déjà n'est pas écrasé : le sync le propose.
+
+### Module `supabase` (#57, ADR 0013)
+
+- Base Supabase locale et jetable (CLI Supabase et Docker), pour développer et tester sans toucher
+  une base hébergée. Le module est facultatif, et entre dans `--modules all`.
+- **CLI en version exacte** : `pnpm add -D -E supabase`, la version du tag `latest` à l'installation
+  (3.5.0 le 08/12/2026), sans numéro dans le kit. La CLI fixe les images Docker de la base locale :
+  c'est une exception au `^` implicite de l'ADR 0003. Elle passe par un nouveau champ de
+  `module.json`, `devDependenciesExact`. `dependabot.yml` exclut `supabase` du groupe
+  `minor-and-patch` : chaque montée a sa propre PR.
+- Fichiers fournis :
+  - managed : la règle `.claude/kit/supabase.md`, et le job `supabase` du `ci.yml` ;
+  - seed : `supabase/config.toml` minimal (`project_id`, `auto_expose_new_tables = false`,
+    `major_version`) et `.env.example` (`NEXT_PUBLIC_SUPABASE_URL`,
+    `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) ;
+  - seed, avec `vitest` : le helper PGlite et le test de sécurité par ligne ;
+  - seed, avec `playwright` : `e2e/supabase.spec.ts`.
+- Scripts `db:start`, `db:stop`, `db:reset`, `db:status` et `db:types`. `db:types` génère les types
+  depuis la base locale et les passe par Prettier, s'il est installé. Le projet peut changer le
+  chemin : la CI appelle le script, pas la CLI.
+- **Job `supabase`** dans le `ci.yml`, séparé de `build` :
+  1. il démarre la base, l'API, l'auth et leur passerelle ;
+  2. il vérifie que `pnpm db:types` ne change rien, avec `git status --porcelain`, qui voit aussi un
+     fichier de types jamais committé ;
+  3. avec `playwright`, il construit l'application sur cette base et lance
+     `pnpm test:e2e --grep @supabase`. L'étape échoue si l'URL ou la clé publique manque : un vert
+     prouve que ces tests ont tourné.
+
+  Le job `build` teste toujours l'application sans Supabase. Le Deployment Check Vercel ne suit que
+  `build` (ADR 0010).
+- **Sécurité par ligne contrôlée sans Docker** : le test Vitest applique les migrations du dépôt
+  dans PGlite et échoue si une table de `public` n'a pas la sécurité par ligne. Le kit n'écrit
+  aucune migration. La règle renvoie au déclencheur `ensure_rls` de la doc Supabase.
+- La règle reprend les interdits de l'ADR 0048 de workout-manager : aucune commande vers le projet
+  hébergé lancée par un agent, aucun `--yes`, jamais `config push`, aucune variable `SUPABASE_*`
+  pour la CLI. Elle donne aussi la commande qui rejoue le job en local, et signale que deux projets
+  partagent les ports par défaut de la CLI.
+- Hors terminal, `supabase migration new` attend le SQL sur son entrée standard : la règle donne la
+  commande avec `< /dev/null`. Constaté avec la CLI 3.5.0.
+- Les `scripts` d'un module passent maintenant par le gabarit, comme les fichiers (`{{src}}`,
+  `{{#if prettier}}`).
+- Scaffold, sync et audit connaissent le module. Scaffold et sync génèrent les types quand Docker
+  répond, et rappellent le check obligatoire.
+
+### `test:e2e:ci` et `.env.local` (#57)
+
+- `next build` lit `.env.local`. Un projet qui y met des valeurs destinées au seul serveur de dev
+  teste donc, avec `test:e2e:ci`, une autre application que la CI. La règle `playwright` les envoie
+  dans `.env.development.local`, que la build ne lit pas.
+
+### Tests et canary
+
+- Tests rapides :
+  - installation exacte de la CLI, sans toucher une version présente ;
+  - scripts rendus selon le dossier des sources et Prettier ;
+  - instantanés du `ci.yml` avec `supabase`, avec et sans `vercel-check` ;
+  - fichiers générés, idempotence ;
+  - scripts des étapes exécutés avec un faux `pnpm` : l'étape des types échoue sur un fichier
+    jamais committé et sur des types périmés ; celle des variables échoue sans clé publique.
+- Canary, premier job : une table sans sécurité par ligne fait échouer `pnpm test`. Le déclencheur
+  `ensure_rls` appliqué avant elle la couvre sous PGlite. La spec `@supabase` refuse une URL
+  hébergée.
+- Canary, nouveau job `supabase` avec Docker : il rejoue le job du `ci.yml` généré, avec les scripts
+  tels que le kit les a rendus (`.github/canary/ci-step.mjs`). Il vérifie quatre cas :
+  - les types jamais committés font échouer l'étape des types ;
+  - une fois committés, ils passent la baseline et l'étape ;
+  - l'e2e `@supabase` tourne sur la base locale ;
+  - une migration sans types régénérés fait échouer l'étape.
+
 ## 0.16.0 — 2026-11-26
 
 **Aucune action manuelle obligatoire.** Le sync ajoute `engines.node: "<majeure>.x"` à

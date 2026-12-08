@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Vérifie la fraîcheur des standards — dans un projet, l'écart avec le kit et les dépendances obsolètes ; dans le repo claude-kit, l'écart entre les modules et l'écosystème actuel (Next.js, ESLint, TypeScript, Vitest, Playwright, Tailwind, shadcn, Node, GitHub Actions). À utiliser quand l'utilisateur demande si ses outils sont à jour, avant une montée de version majeure, ou périodiquement pour faire évoluer le kit.
+description: Vérifie la fraîcheur des standards — dans un projet, l'écart avec le kit et les dépendances obsolètes ; dans le repo claude-kit, l'écart entre les modules et l'écosystème actuel (Next.js, ESLint, TypeScript, Vitest, Playwright, Tailwind, shadcn, Supabase CLI, Node, GitHub Actions). À utiliser quand l'utilisateur demande si ses outils sont à jour, avant une montée de version majeure, ou périodiquement pour faire évoluer le kit.
 ---
 
 # /claude-kit:audit
@@ -34,7 +34,8 @@ description: Vérifie la fraîcheur des standards — dans un projet, l'écart a
 
 1. **Versions** : `npm view <pkg> version` pour next, create-next-app, react, typescript, eslint,
    eslint-config-next, prettier, vitest, @playwright/test, tailwindcss, shadcn, husky, lint-staged,
-   et la ligne LTS active de Node. Comparer avec ce que produit le canary. Si la LTS active a
+   supabase (et ses notes de version : défauts de `config.toml`, services de `supabase start -x`
+   du job CI), et la ligne LTS active de Node. Comparer avec ce que produit le canary. Si la LTS active a
    changé, proposer de monter `nodeVersion` de `modules/manifest.json` (ADR 0011), après avoir
    vérifié que Vercel accepte la nouvelle majeure.
 2. **Compatibilité** : pour chaque majeure non adoptée, vérifier la compatibilité avec

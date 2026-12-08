@@ -34,5 +34,7 @@
   "@playwright/test": "Tests end-to-end dans un vrai navigateur.",
   "@axe-core/playwright": "Audit d'accessibilité automatisé dans les tests e2e.",
   "eslint-plugin-jsx-a11y": "Règles d'accessibilité JSX (config strict), voir `.claude/kit/a11y.md`.",
-  "axe-core": "Moteur d'audit d'accessibilité, utilisé dans les tests Vitest (`test/a11y.ts`)."
+  "axe-core": "Moteur d'audit d'accessibilité, utilisé dans les tests Vitest (`test/a11y.ts`).",
+  "supabase": "CLI Supabase : base locale et jetable (Docker), migrations, types de la base (`db:*`). Version exacte, montée par sa propre PR Dependabot (voir `.claude/kit/supabase.md`).",
+  "@electric-sql/pglite": "Postgres en mémoire (WASM) : applique les migrations Supabase dans Vitest, sans Docker (`test/supabase-database.ts`)."
 }

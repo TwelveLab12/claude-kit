@@ -22,7 +22,8 @@ commandes ci-dessous utilisent `node "$KIT/scripts/apply.mjs" …`.
 - Lancer `node "$KIT/scripts/apply.mjs" list` pour le catalogue à jour (ids, titres, défauts,
   dépendances entre modules). Ne te fie pas à une liste mémorisée : le catalogue évolue.
 - En adoption, détecter l'existant pour **pré-cocher** les modules : `package.json` (eslint,
-  prettier, husky, vitest, @playwright/test, tailwindcss, radix-ui ou @base-ui/react…), `.github/workflows/`,
+  prettier, husky, vitest, @playwright/test, tailwindcss, radix-ui ou @base-ui/react, supabase…),
+  `supabase/config.toml`, `.github/workflows/`,
   `.github/dependabot.yml`, `docs/adr/`, labels et board (`gh label list`, `gh project list`).
 
 ## 2. Questions (AskUserQuestion)
@@ -32,7 +33,7 @@ du catalogue marqués « (Recommended) » en premier, `description` = une phrase
 
 **Appel 1 : modules**
 1. Qualité : `eslint`, `prettier`, `husky`, `a11y` (accessibilité WCAG 2.2 AA / RGAA)
-2. Tests : `vitest`, `playwright`
+2. Tests : `vitest`, `playwright`, `supabase` (base Supabase locale et jetable, facultatif)
 3. UI & Next : `tailwind-shadcn`, React Compiler (création uniquement, flag `--react-compiler`)
 4. GitHub : `github-ci`, `dependabot`, `github-workflow`, `vercel-check`
 
@@ -108,6 +109,15 @@ Lancer la baseline avant la PR indiquée dans `.claude/kit/core.md` : les étape
 compris si Playwright est sélectionné. Tout doit être vert avant le commit. Ne pas maquiller un
 échec : le signaler avec la sortie.
 
+Avec `supabase`, le job CI `supabase` échoue tant que le fichier de types n'est pas committé
+(ADR 0013 du kit) :
+
+- Si Docker répond (`docker info`) : `pnpm db:start`, puis `pnpm db:types`, et le fichier de types
+  part dans le commit du scaffold.
+- Sinon : le dire, avec ces deux commandes à lancer avant le premier push.
+- Si les ports par défaut de la CLI sont déjà pris par la base locale d'un autre projet, ne pas
+  arrêter celle-ci : changer les ports dans `supabase/config.toml`, ou demander.
+
 ## 6. Git et GitHub
 
 - Création : commit initial sur `main` (`chore: scaffold via claude-kit <version>`), le hook
@@ -125,6 +135,8 @@ compris si Playwright est sélectionné. Tout doit être vert avant le commit. N
   tient alors à jour seul (PR liée, PR mergée, issue fermée).
 - Vercel (`vercel-check`) : rappeler de sélectionner le check `vercelCheckName` dans Settings ›
   Deployment Checks du projet Vercel.
+- Supabase (`supabase`) : le job `supabase` ne bloque le merge qu'une fois déclaré obligatoire dans
+  la protection de `main`. Le rappeler, ou le faire après accord explicite.
 
 ## 7. Compte rendu
 

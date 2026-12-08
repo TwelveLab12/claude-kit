@@ -92,6 +92,7 @@ Un hook `SessionStart` signale quand un projet a été généré avec une versio
 | `vitest` | Vitest + Testing Library, jsdom, couverture v8 |
 | `playwright` | e2e sur build de prod + smoke test axe |
 | `a11y` | WCAG 2.2 AA / RGAA : jsx-a11y strict, axe en Vitest, contraste des tokens, suite e2e par route + 404 (axe, reflow 320 px, indicateur de focus mesuré à 3:1, structure), `docs/accessibility.md` (couverture RGAA, tests manuels), ADR de stratégie, règles Claude ; `a11yGate=advisory` pour un projet avec dette |
+| `supabase` (facultatif) | Base Supabase locale et jetable (CLI en version exacte, Docker), scripts `db:*`, `config.toml` minimal, test de sécurité par ligne des migrations sous PGlite (sans Docker), job CI `supabase` séparé : types de la base à jour et e2e `@supabase` ([ADR 0013](docs/adr/0013-supabase-module-local-database.md)) |
 | `docs-adr` | `docs/adr/` + `docs/dependencies.md` généré |
 | `github-ci` | CI générée selon les modules |
 | `vercel-check` | Deployment Check Vercel : statut de commit posé par le job `build` lui-même, indépendant des autres jobs (ADR 0010) |
@@ -162,6 +163,8 @@ Un hook `SessionStart` signale quand un projet a été généré avec une versio
 - Sous Linux/WSL, bibliothèques système de Chromium pour Playwright, une fois par machine :
   `sudo apt-get install -y $(pnpm exec playwright install-deps --dry-run chromium 2>/dev/null | sed -n 's/^  //p')`.
   Seul `apt` passe en root : `sudo` ne voit pas le Node de l'utilisateur (mise, nvm, fnm).
+- Avec `supabase` : déclarer le check `supabase` obligatoire dans la protection de `main` du
+  projet. Le Deployment Check Vercel ne suit que le job `build` (ADR 0013).
 - Dans ce repo : `main` est protégée, avec les checks `test` et `release-check` obligatoires
   (ADR 0005), administrateurs compris ; ni push forcé ni suppression.
 

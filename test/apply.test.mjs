@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   applyModules,
   deepMerge,
+  installPlan,
   loadModules,
   loadProjectPrettier,
   makeRenderer,
@@ -87,6 +88,9 @@ const CI_VARIANTS = {
     selected: [...CI_BASE, "vercel-check"],
     vars: { ...VERCEL, a11yGate: "advisory" },
   },
+  // Job supabase séparé, hors du statut Vercel (ADR 0013).
+  supabase: { selected: [...CI_BASE, "supabase"], vars: {} },
+  "vercel-check + supabase": { selected: [...CI_BASE, "vercel-check", "supabase"], vars: VERCEL },
 };
 // Le mode par défaut (.nvmrc) : `run=volta` est déprécié et garde son propre test ci-dessus.
 const renderVariant = ({ selected, vars }) => renderCi(new Set(selected), vars);
@@ -886,3 +890,177 @@ for (const [name, tools] of Object.entries(BASELINE_COMBOS)) {
     assert.deepEqual(scriptsIn(template.match(/^- \[ \] Baseline avant la PR.+$/m)[0]), pr);
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Module supabase (ADR 0013).
+
+const SUPABASE_MODULES = ["core", "prettier", "vitest", "playwright", "github-ci", "dependabot", "supabase"];
+
+test("installPlan : la CLI Supabase en version exacte (-E), les autres sans", () => {
+  const all = loadModules();
+  const mods = resolveSelection(all, ["vitest", "supabase"]);
+  const plan = installPlan(mods, new Set(mods.map((m) => m.id)), {});
+  const [ranged, exact] = plan.commands;
+  assert.equal(exact, "pnpm add -D -E supabase");
+  assert.match(ranged, /^pnpm add -D (?!-E)/);
+  assert.ok(ranged.split(" ").includes("@electric-sql/pglite"), ranged);
+  assert.ok(!ranged.split(" ").includes("supabase"), ranged);
+  assert.deepEqual(plan.installed.slice(-1), ["supabase"]);
+  // PGlite ne sert qu'au test Vitest : rien sans vitest.
+  const alone = resolveSelection(all, ["supabase"]);
+  const noVitest = installPlan(alone, new Set(alone.map((m) => m.id)), {});
+  assert.deepEqual(noVitest.commands, ["pnpm add -D -E supabase"]);
+});
+
+test("installPlan : une CLI déjà présente n'est pas touchée, même avec ^ (ADR 0006)", () => {
+  const mods = resolveSelection(loadModules(), ["supabase"]);
+  const plan = installPlan(mods, new Set(mods.map((m) => m.id)), {
+    devDependencies: { supabase: "^3.1.0" },
+  });
+  assert.deepEqual([plan.installed, plan.commands], [[], []]);
+});
+
+test("supabase : db:types suit le dossier des sources et passe par Prettier s'il est là", async () => {
+  const withPrettier = readJsonIn(await createProject(SUPABASE_MODULES), "package.json").scripts;
+  assert.equal(
+    withPrettier["db:types"],
+    "mkdir -p src/lib/supabase && supabase gen types typescript > src/lib/supabase/database.types.ts" +
+      " && prettier --write src/lib/supabase/database.types.ts",
+  );
+  for (const name of ["db:start", "db:stop", "db:reset", "db:status"]) {
+    assert.match(withPrettier[name], /^supabase /, name);
+  }
+  // Projet adopté dont app/ est à la racine, sans Prettier.
+  const dir = copyFixture("sample");
+  fs.rmSync(path.join(dir, ".claude"), { recursive: true });
+  const mods = resolveSelection(loadModules(), ["core", "supabase"]);
+  await applyModules(dir, mods, VARS, { fresh: false, dryRun: false, install: false });
+  assert.equal(
+    readJsonIn(dir, "package.json").scripts["db:types"],
+    "mkdir -p lib/supabase && supabase gen types typescript > lib/supabase/database.types.ts",
+  );
+});
+
+test("supabase : fichiers du module, bloc .gitignore, exclusion Dependabot, puis sync idempotent", async () => {
+  const dir = await createProject(SUPABASE_MODULES);
+  const config = read(dir, "supabase/config.toml");
+  assert.match(config, /^project_id = "sample"$/m);
+  assert.match(config, /^\[api\]\n(?:#.*\n)*auto_expose_new_tables = false$/m);
+  assert.match(config, /^major_version = \d+$/m);
+  assert.match(read(dir, ".env.example"), /^NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$/m);
+  assert.match(read(dir, ".env.example"), /\.env\.development\.local/);
+  for (const rel of ["src/test/supabase-database.ts", "src/test/supabase-rls.test.ts", "e2e/supabase.spec.ts"]) {
+    assert.ok(exists(dir, rel), rel);
+  }
+  assert.match(read(dir, "e2e/supabase.spec.ts"), /tag: "@supabase"/);
+  assert.match(read(dir, ".gitignore"), /^\/supabase\/\.branches\/\n\/supabase\/\.temp\/$/m);
+  assert.match(read(dir, ".github/dependabot.yml"), /exclude-patterns:\n\s+- "supabase"/);
+  const rules = read(dir, ".claude/kit/supabase.md");
+  assert.match(rules, /src\/test\/supabase-rls\.test\.ts/);
+  assert.match(rules, /--grep @supabase/);
+  assert.match(read(dir, "CLAUDE.md"), /^@\.claude\/kit\/supabase\.md$/m);
+  assert.deepEqual((await applyFromLock(dir)).written, []);
+});
+
+test("supabase : sans vitest ni playwright, ni test PGlite ni spec e2e ; sans le module, rien", async () => {
+  const dir = await createProject(["core", "github-ci", "dependabot", "supabase"]);
+  for (const rel of ["src/test/supabase-database.ts", "e2e/supabase.spec.ts"]) {
+    assert.ok(!exists(dir, rel), rel);
+  }
+  const rules = read(dir, ".claude/kit/supabase.md");
+  assert.doesNotMatch(rules, /supabase-rls|@supabase/);
+  const without = await createProject(["core", "github-ci", "dependabot"]);
+  assert.doesNotMatch(read(without, ".github/dependabot.yml"), /supabase/);
+  assert.ok(!("supabase" in ciJobs(read(without, CI))));
+});
+
+test("renderCi : job supabase séparé, hors du job build et du statut Vercel", () => {
+  const jobs = ciJobs(renderVariant(CI_VARIANTS["vercel-check + supabase"]));
+  assert.deepEqual(Object.keys(jobs), ["build", "supabase"]);
+  assert.doesNotMatch(jobs.build, /supabase (?:start|status)|db:types|NEXT_PUBLIC_SUPABASE/);
+  const steps = [...jobs.supabase.matchAll(/^ {6}- (?:name: (.+)|run: (.+)|uses: (\S+))$/gm)].map(
+    (m) => m[1] ?? m[2] ?? m[3],
+  );
+  const order = ["Supabase local", "Types de la base à jour", "Variables de la base locale", "pnpm build"];
+  const at = order.map((step) => steps.indexOf(step));
+  assert.ok(at.every((i, k) => i !== -1 && (k === 0 || i > at[k - 1])), steps.join(" | "));
+  assert.equal(steps.at(-2), "pnpm test:e2e --grep @supabase");
+  assert.match(ciStep(jobs.supabase, "Supabase local").text, /supabase start -x [\w,-]*studio/);
+  // La CI passe par le script du projet, pas par la commande de la CLI (ADR 0008).
+  assert.match(ciStep(jobs.supabase, "Types de la base à jour").script, /^pnpm db:types$/m);
+});
+
+test("renderCi : job supabase sans playwright, types seulement (ni build ni e2e)", () => {
+  const { supabase } = ciJobs(renderCi(new Set(["core", "github-ci", "supabase"]), {}));
+  ciStep(supabase, "Types de la base à jour");
+  assert.doesNotMatch(supabase, /Variables de la base locale|pnpm build|playwright/);
+});
+
+// Lance un script d'étape rendu (`bash -eo pipefail`, comme un runner) dans `cwd`, avec un faux
+// pnpm : `db:types` écrit FAKE_TYPES dans types.ts, `exec supabase status -o env` affiche FAKE_STATUS.
+function runWithFakePnpm(script, cwd, env) {
+  const bin = tmpDir();
+  fs.writeFileSync(
+    path.join(bin, "pnpm"),
+    [
+      "#!/bin/sh",
+      'if [ "$1" = db:types ]; then printf "%s" "$FAKE_TYPES" > types.ts; exit 0; fi',
+      'if [ "$*" = "exec supabase status -o env" ]; then printf "%s\\n" "$FAKE_STATUS"; exit 0; fi',
+      'echo "pnpm inattendu : $*" >&2; exit 2',
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  return spawnSync("bash", ["-eo", "pipefail", "-c", script], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...env },
+  });
+}
+
+test("job supabase : l'étape des types échoue sur des types périmés ou jamais committés", () => {
+  const { supabase } = ciJobs(renderVariant(CI_VARIANTS.supabase));
+  const { script } = ciStep(supabase, "Types de la base à jour");
+  const repo = tmpDir();
+  const git = (...args) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo });
+  git("init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repo, "README.md"), "x\n");
+  git("add", ".");
+  git("commit", "-qm", "init");
+  // Jamais committé : git diff --exit-code passerait, git status le voit.
+  const untracked = runWithFakePnpm(script, repo, { FAKE_TYPES: "export type A = 1;\n" });
+  assert.equal(untracked.status, 1, untracked.stderr);
+  assert.match(untracked.stdout, /\?\? types\.ts[\s\S]*::error::Types de la base/);
+  git("add", "types.ts");
+  git("commit", "-qm", "types");
+  assert.equal(runWithFakePnpm(script, repo, { FAKE_TYPES: "export type A = 1;\n" }).status, 0);
+  const stale = runWithFakePnpm(script, repo, { FAKE_TYPES: "export type A = 2;\n" });
+  assert.equal(stale.status, 1);
+  assert.match(stale.stdout, /M types\.ts/);
+});
+
+test("job supabase : sans URL ni clé publique, l'étape des variables échoue au lieu de sauter les e2e", () => {
+  const { supabase } = ciJobs(renderVariant(CI_VARIANTS.supabase));
+  const { script } = ciStep(supabase, "Variables de la base locale");
+  const cwd = tmpDir();
+  const githubEnv = path.join(cwd, "github.env");
+  const url = 'API_URL="http://127.0.0.1:54321"';
+  const anon = 'ANON_KEY="eyJ.anon"';
+  for (const status of [anon, `${url}\n${anon}`]) {
+    fs.writeFileSync(githubEnv, "");
+    const result = runWithFakePnpm(script, cwd, { FAKE_STATUS: status, GITHUB_ENV: githubEnv });
+    assert.equal(result.status, 1, status);
+    assert.match(result.stdout, /::error::.*PUBLISHABLE_KEY/);
+    assert.equal(fs.readFileSync(githubEnv, "utf8"), "");
+  }
+  fs.writeFileSync(githubEnv, "");
+  const ok = runWithFakePnpm(script, cwd, {
+    FAKE_STATUS: `${url}\n${anon}\nPUBLISHABLE_KEY="sb_publishable_x"`,
+    GITHUB_ENV: githubEnv,
+  });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(
+    fs.readFileSync(githubEnv, "utf8"),
+    "NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_x\n",
+  );
+});
