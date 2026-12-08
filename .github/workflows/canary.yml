@@ -273,11 +273,12 @@ jobs:
           rm -r src/app/canary-replaced-main src/app/canary-replaced-heading
           cp "$RUNNER_TEMP/routes.ts" e2e/routes.ts
 
-      # `next dev` écrit dans .next/dev/types des types qui restent après l'arrêt du serveur et
-      # peuvent être faux : route supprimée depuis (vercel/next.js#96620), imports inutilisés que
-      # noUnusedLocals refuse depuis Next 16.4 (vercel/next.js#99919). Le tsconfig du module core
-      # les exclut (#48) : typecheck et build doivent passer après un `next dev` puis la suppression
-      # d'une route.
+      # `next dev` écrit dans .next/dev/types des types qui peuvent être faux : route supprimée depuis
+      # l'arrêt du serveur (vercel/next.js#96620), imports inutilisés que noUnusedLocals refuse
+      # depuis Next 16.4 (vercel/next.js#99919). Le tsconfig du module core les exclut (#48) :
+      # typecheck et build doivent passer après un `next dev` puis la suppression d'une route.
+      # Depuis Next 16.5, typegen et build retirent aussi les types d'un serveur arrêté
+      # (vercel/next.js#100612) : ce scénario reste un contrôle de la baseline, pas de l'exclusion.
       - name: Typecheck et build après next dev
         working-directory: ${{ runner.temp }}/canary
         run: |
@@ -301,21 +302,38 @@ jobs:
           pnpm typecheck
           pnpm build
 
-      # Le contrôle doit détecter le défaut : sans l'exclusion, les types de dev périmés de l'étape
-      # précédente font échouer typecheck.
-      - name: Sans l'exclusion, typecheck échoue sur les types de dev
+      # Ce que l'exclusion couvre encore : un typecheck pendant que `next dev` tourne (baseline lancée
+      # serveur ouvert). Next garde alors les types du serveur, dont le validateur importe des types
+      # inutilisés (vercel/next.js#99919). Le typecheck doit passer avec l'exclusion et échouer
+      # sans. S'il passe sans, la version de Next installée contient le correctif
+      # (vercel/next.js#100045) : retirer l'exclusion (#92).
+      - name: Pendant next dev, typecheck passe avec l'exclusion et échoue sans
         working-directory: ${{ runner.temp }}/canary
         run: |
+          setsid pnpm dev --port 3100 > "$RUNNER_TEMP/dev.log" 2>&1 &
+          dev=$!
+          trap 'kill -- -"$dev" 2>/dev/null || true' EXIT
+          served=
+          for _ in $(seq 1 60); do
+            if curl -sf -o /dev/null http://localhost:3100/; then served=1; break; fi
+            sleep 1
+          done
+          if [ -z "$served" ]; then cat "$RUNNER_TEMP/dev.log"; echo "next dev n'a pas servi /"; exit 1; fi
+          pnpm typecheck
+          if [ ! -f .next/dev/types/validator.ts ]; then
+            echo "Pas de .next/dev/types/validator.ts pendant next dev : le scénario ne teste plus rien, à revoir (#92)."
+            exit 1
+          fi
           cp tsconfig.json "$RUNNER_TEMP/tsconfig.json"
           sed -i 's|, ".next/dev/types"\]|]|' tsconfig.json
           if grep -q '".next/dev/types"' tsconfig.json; then echo "Exclusion non retirée"; exit 1; fi
           if pnpm typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1; then
             cat "$RUNNER_TEMP/typecheck.log"
-            echo "typecheck passe sans l'exclusion : Next ne laisse plus de types de dev périmés visibles par tsc."
-            echo "Réévaluer l'exclusion de .next/dev/types dans le tsconfig du module core (#48, vercel/next.js#96620 et #99919)."
+            echo "Pendant next dev, typecheck passe sans l'exclusion : Next $(node -p "require('next/package.json').version") ne génère plus d'imports inutilisés dans les types de dev (vercel/next.js#99919)."
+            echo "Retirer l'exclusion de .next/dev/types du tsconfig du module core, sa règle dans core.md et cette étape (#92)."
             exit 1
           fi
-          grep -q '^\.next/dev/types/.*error TS' "$RUNNER_TEMP/typecheck.log" || { cat "$RUNNER_TEMP/typecheck.log"; exit 1; }
+          grep -qE '^\.next/dev/types/validator\.ts.*error TS(6133|6196)' "$RUNNER_TEMP/typecheck.log" || { cat "$RUNNER_TEMP/typecheck.log"; exit 1; }
           cp "$RUNNER_TEMP/tsconfig.json" tsconfig.json
 
       # L'exclusion ne doit pas faire perdre la vérification des pages : une page invalide fait
