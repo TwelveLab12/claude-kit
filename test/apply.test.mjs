@@ -986,6 +986,8 @@ test("renderCi : job supabase séparé, hors du job build et du statut Vercel", 
   assert.ok(at.every((i, k) => i !== -1 && (k === 0 || i > at[k - 1])), steps.join(" | "));
   assert.equal(steps.at(-2), "pnpm test:e2e --grep @supabase");
   assert.match(ciStep(jobs.supabase, "Supabase local").text, /supabase start -x [\w,-]*studio/);
+  // L'auth envoie ses e-mails à Mailpit : exclu, l'envoi échoue et un e2e ne lit rien (ADR 0014).
+  assert.doesNotMatch(ciStep(jobs.supabase, "Supabase local").text, /mailpit|inbucket/);
   // La CI passe par le script du projet, pas par la commande de la CLI (ADR 0008).
   assert.match(ciStep(jobs.supabase, "Types de la base à jour").script, /^pnpm db:types$/m);
 });

@@ -2,6 +2,23 @@
 
 Chaque version est lue par `/claude-kit:sync` pour expliquer à un projet ce qui change.
 
+## 0.17.1 — 2026-12-10
+
+**Aucune action manuelle.** Avec le module `supabase`, le sync met à jour le job `supabase` de
+`ci.yml`.
+
+### Le job `supabase` démarre Mailpit (#100, ADR 0014)
+
+- Le job excluait Mailpit, le serveur SMTP local de la CLI. Un e2e `@supabase` de connexion par
+  e-mail (lien, code) ne pouvait donc pas lire l'e-mail. L'envoi échouait aussi côté auth : la CLI
+  dirige l'auth vers le conteneur Mailpit même quand `-x mailpit` l'arrête. Constat de
+  dnd-character-manager (dnd-character-manager#234), vérifié dans le code de la CLI 3.6.0.
+- `mailpit` sort de la liste `-x` de `supabase start`, pour tous les projets du module : `db:start`
+  le démarre déjà en local. L'URL de Mailpit est celle de `supabase status -o env` (`MAILPIT_URL`) ;
+  le job ne l'exporte pas.
+- Test rapide : le job ne doit pas exclure Mailpit. Canary, job `supabase` : sur la base démarrée
+  par l'étape du job, une demande de code à l'auth (`/auth/v1/otp`) doit arriver dans Mailpit.
+
 ## 0.17.0 — 2026-12-08
 
 **Aucune action manuelle sans le module `supabase`.** Le sync met à jour

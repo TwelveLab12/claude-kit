@@ -438,12 +438,13 @@ function renderCi(selected, vars) {
   return lines.join("\n") + "\n";
 }
 
-// Services of the local stack the job does not need: only the database, the API, auth and their
-// gateway (Kong) serve the tests.
+// Services of the local stack the job does not need. The tests use the database, the API, auth,
+// their gateway (Kong) and Mailpit (ADR 0014): auth sends its emails there, and an e2e reads the
+// link or code from it. Excluding Mailpit only stops its container: auth keeps sending to it, and
+// fails.
 const SUPABASE_EXCLUDED = [
   "studio",
   "postgres-meta",
-  "mailpit",
   "imgproxy",
   "edge-runtime",
   "logflare",
@@ -472,7 +473,8 @@ function supabaseJob(setup) {
     "",
     ...setup,
     "",
-    "      # Seuls la base, l'API, l'auth et leur passerelle servent aux tests.",
+    "      # Seuls la base, l'API, l'auth, leur passerelle et Mailpit servent aux tests. L'auth envoie",
+    "      # ses e-mails à Mailpit, où un e2e lit le lien ou le code reçu.",
     "      - name: Supabase local",
     `        run: pnpm exec supabase start -x ${SUPABASE_EXCLUDED.join(",")}`,
     "",

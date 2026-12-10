@@ -427,9 +427,9 @@ jobs:
 
   # Module supabase avec Docker (ADR 0013) : le job `supabase` du ci.yml généré est rejoué étape par
   # étape, scripts tels que le kit les a rendus (.github/canary/ci-step.mjs). Il doit échouer sur
-  # des types jamais committés, passer une fois les types committés, faire tourner les e2e
-  # @supabase sur un build qui vise la base locale, puis échouer sur des types périmés après une
-  # migration.
+  # des types jamais committés, livrer un e-mail de l'auth à Mailpit (ADR 0014), passer une fois les
+  # types committés, faire tourner les e2e @supabase sur un build qui vise la base locale, puis
+  # échouer sur des types périmés après une migration.
   supabase:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -474,6 +474,27 @@ jobs:
           grep -q '^?? src/lib/' "$RUNNER_TEMP/types.log" \
             && grep -q "::error::Types de la base" "$RUNNER_TEMP/types.log" \
             || { cat "$RUNNER_TEMP/types.log"; exit 1; }
+
+      # Sur la base démarrée par l'étape du job, l'auth envoie ses e-mails à Mailpit, où un e2e de
+      # connexion par e-mail lit le lien ou le code (ADR 0014). Mailpit exclu, l'envoi échoue.
+      - name: L'auth envoie ses e-mails à Mailpit
+        working-directory: ${{ runner.temp }}/supabase
+        run: |
+          eval "$(pnpm exec supabase status -o env)"
+          if [ -z "${MAILPIT_URL:-}" ]; then
+            echo "supabase status -o env ne donne pas MAILPIT_URL : Mailpit ne tourne pas"
+            exit 1
+          fi
+          curl -sS --fail-with-body -X POST "$API_URL/auth/v1/otp" \
+            -H "apikey: $PUBLISHABLE_KEY" -H "Content-Type: application/json" \
+            -d '{"email":"canary@example.com","create_user":true}' \
+            || { echo; echo "L'auth n'envoie pas l'e-mail de connexion"; exit 1; }
+          for _ in $(seq 10); do
+            curl -sS --fail-with-body "$MAILPIT_URL/api/v1/messages" | grep -q 'canary@example.com' && exit 0
+            sleep 1
+          done
+          echo "L'e-mail de connexion n'est pas arrivé dans Mailpit"
+          exit 1
 
       # Le fichier généré passe la baseline tel quel : typecheck, Prettier, ESLint.
       - name: Types committés, baseline et étape verte

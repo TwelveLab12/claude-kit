@@ -236,9 +236,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Seuls la base, l'API, l'auth et leur passerelle servent aux tests.
+      # Seuls la base, l'API, l'auth, leur passerelle et Mailpit servent aux tests. L'auth envoie
+      # ses e-mails à Mailpit, où un e2e lit le lien ou le code reçu.
       - name: Supabase local
-        run: pnpm exec supabase start -x studio,postgres-meta,mailpit,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,supavisor
+        run: pnpm exec supabase start -x studio,postgres-meta,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,supavisor
 
       # Les types se déduisent des migrations que cette base vient d'appliquer : db:types ne doit
       # rien changer. git status voit aussi un fichier de types jamais committé.
@@ -522,9 +523,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Seuls la base, l'API, l'auth et leur passerelle servent aux tests.
+      # Seuls la base, l'API, l'auth, leur passerelle et Mailpit servent aux tests. L'auth envoie
+      # ses e-mails à Mailpit, où un e2e lit le lien ou le code reçu.
       - name: Supabase local
-        run: pnpm exec supabase start -x studio,postgres-meta,mailpit,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,supavisor
+        run: pnpm exec supabase start -x studio,postgres-meta,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,supavisor
 
       # Les types se déduisent des migrations que cette base vient d'appliquer : db:types ne doit
       # rien changer. git status voit aussi un fichier de types jamais committé.
