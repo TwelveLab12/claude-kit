@@ -838,6 +838,23 @@ test("dependabot.yml ignore les bumps majeurs de @types/node", () => {
   assert.match(yml, /dependency-name: "@types\/node"\s+update-types: \["version-update:semver-major"\]/);
 });
 
+// pnpm 11+ refuse à l'installation une version publiée depuis moins de `minimumReleaseAge` (1440 min
+// par défaut ; le kit ne le règle pas) : une PR Dependabot plus jeune arrive rouge (#103). Le
+// cooldown ne couvre que les mises à jour de version ; la règle du module traite celles de sécurité.
+test("dependabot.yml : cooldown npm sur toutes les dépendances, au moins l'âge minimal de pnpm", async () => {
+  const pnpmMinimumReleaseAgeDays = 1440 / (24 * 60);
+  const dir = await createProject(["core", "github-ci", "dependabot"]);
+  const yml = read(dir, ".github/dependabot.yml");
+  const npm = yml.split(/^ {2}- /m).find((entry) => entry.startsWith('package-ecosystem: "npm"'));
+  const cooldown = npm.match(/^ {4}cooldown:\n((?: {6}.+\n)+)/m)?.[1];
+  assert.ok(cooldown, "pas de cooldown sur l'entrée npm");
+  assert.match(cooldown, /^ +default-days: \d+$/m);
+  assert.doesNotMatch(cooldown, /include:/, "un include limiterait le cooldown aux dépendances listées");
+  for (const [line, days] of cooldown.matchAll(/^ +[\w-]+-days: (\d+)$/gm)) {
+    assert.ok(Number(days) >= pnpmMinimumReleaseAgeDays, line.trim());
+  }
+});
+
 test("dependabot.yml ne pose que des labels créés par labels.json", () => {
   const yml = read(KIT_ROOT, "modules/dependabot/managed/.github/dependabot.yml");
   const used = [...yml.matchAll(/^ +labels:\n((?: +- .+\n)+)/gm)].flatMap((block) =>

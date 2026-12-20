@@ -2,6 +2,23 @@
 
 Chaque version est lue par `/claude-kit:sync` pour expliquer à un projet ce qui change.
 
+## 0.17.2 — 2026-12-20
+
+**Aucune action manuelle.** Avec le module `dependabot`, le sync met à jour `.github/dependabot.yml`
+et `.claude/kit/dependabot.md`.
+
+### Dependabot attend que pnpm accepte la version (#103)
+
+- pnpm 11+ refuse d'installer une version publiée depuis moins d'un jour (`minimumReleaseAge`, 1440
+  min par défaut). Une PR Dependabot plus jeune échoue à `pnpm install --frozen-lockfile`, sans
+  défaut réel. Constat de workout-manager (workout-manager#268).
+- L'entrée npm de `dependabot.yml` règle `cooldown.default-days: 3`. GitHub applique déjà ce délai
+  par défaut aux mises à jour de version ; il est maintenant écrit, et un test vérifie qu'il reste au
+  moins égal à l'âge minimal de pnpm.
+- Le `cooldown` ne s'applique pas aux mises à jour de sécurité (documentation GitHub, option
+  `cooldown`). La règle du module dit quoi faire d'une PR de sécurité bloquée : relancer le job
+  quand la version a 24 h, sans exclure le paquet.
+
 ## 0.17.1 — 2026-12-10
 
 **Aucune action manuelle.** Avec le module `supabase`, le sync met à jour le job `supabase` de

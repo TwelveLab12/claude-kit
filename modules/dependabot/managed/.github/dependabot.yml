@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    # pnpm refuse une version publiée depuis moins d'un jour (minimumReleaseAge) : sans ce délai, la
+    # PR arrive rouge. Il ne vaut que pour les mises à jour de version, pas celles de sécurité.
+    cooldown:
+      default-days: 3
     groups:
       minor-and-patch:
         update-types:
