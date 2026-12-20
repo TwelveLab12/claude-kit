@@ -22,6 +22,10 @@
   bases locales ne tournent pas en même temps sur le poste. Changer les ports dans
   `supabase/config.toml` (`[api] port`, `[db] port`…), ou arrêter l'autre base depuis son dossier,
   après accord : ne jamais arrêter la base d'un autre projet sans le demander.
+- Un port changé dans `supabase/config.toml` se prend sous 32768 (24331 plutôt que 54331). À partir
+  de 32768, Linux prend ses ports pour les connexions sortantes (`ip_local_port_range`) : une base
+  qui y écoute échoue au hasard au démarrage (`address already in use`), en CI comme sur le poste.
+  Après le changement, l'URL de `.env.development.local` suit (`{{run}} db:status`).
 
 ### La CLI et le projet hébergé
 

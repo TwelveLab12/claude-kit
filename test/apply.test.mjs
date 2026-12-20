@@ -975,6 +975,8 @@ test("supabase : fichiers du module, bloc .gitignore, exclusion Dependabot, puis
   const rules = read(dir, ".claude/kit/supabase.md");
   assert.match(rules, /src\/test\/supabase-rls\.test\.ts/);
   assert.match(rules, /--grep @supabase/);
+  // Ports de la plage éphémère de Linux : la base échoue au hasard au démarrage (#102).
+  assert.match(rules, /se prend sous 32768/);
   assert.match(read(dir, "CLAUDE.md"), /^@\.claude\/kit\/supabase\.md$/m);
   assert.deepEqual((await applyFromLock(dir)).written, []);
 });
