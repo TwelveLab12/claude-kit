@@ -115,8 +115,9 @@ Avec `supabase`, le job CI `supabase` échoue tant que le fichier de types n'est
 - Si Docker répond (`docker info`) : `pnpm db:start`, puis `pnpm db:types`, et le fichier de types
   part dans le commit du scaffold.
 - Sinon : le dire, avec ces deux commandes à lancer avant le premier push.
-- Si les ports par défaut de la CLI sont déjà pris par la base locale d'un autre projet, ne pas
-  arrêter celle-ci : changer les ports dans `supabase/config.toml`, ou demander.
+- Si les ports de `supabase/config.toml` sont déjà pris par la base locale d'un autre projet, ne
+  pas arrêter celle-ci : décaler les ports, toujours sous 32768 (`.claude/kit/supabase.md`), ou
+  demander.
 
 ## 6. Git et GitHub
 

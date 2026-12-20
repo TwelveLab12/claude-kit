@@ -3,14 +3,33 @@
 # Reference: https://supabase.com/docs/guides/local-development/cli/config
 # This file describes the LOCAL database: never `supabase config push` (.claude/kit/supabase.md).
 
+# Ports: the CLI's defaults minus 30000 (54321 → 24321). From 32768 up, Linux picks the ports of
+# outgoing connections (`ip_local_port_range`): a database listening there fails to start at random
+# (`address already in use`), in CI as on the machine. A port changed or added here stays below 32768.
+
 # Tells apart the stacks of several projects on the same machine (Docker container names).
 project_id = "{{projectName}}"
 
 [api]
+port = 24321
 # A table, view or function of `public` is only reachable through the API once its migration grants
 # it (GRANT), as on hosted projects since 2026-10-30.
 auto_expose_new_tables = false
 
 [db]
+port = 24322
+shadow_port = 24320
 # Postgres major of the hosted project (`SHOW server_version;`): keep them aligned.
 major_version = 17
+
+[db.pooler]
+port = 24329
+
+[studio]
+port = 24323
+
+[local_smtp]
+port = 24324
+
+[analytics]
+port = 24327

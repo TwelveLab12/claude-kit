@@ -962,8 +962,26 @@ test("supabase : fichiers du module, bloc .gitignore, exclusion Dependabot, puis
   const dir = await createProject(SUPABASE_MODULES);
   const config = read(dir, "supabase/config.toml");
   assert.match(config, /^project_id = "sample"$/m);
-  assert.match(config, /^\[api\]\n(?:#.*\n)*auto_expose_new_tables = false$/m);
+  assert.match(config, /^\[api\]\n(?:(?:#.*|port = \d+)\n)*auto_expose_new_tables = false$/m);
   assert.match(config, /^major_version = \d+$/m);
+  // Ports de la CLI moins 30000, sous la plage éphémère de Linux (32768 et plus), où la base échouait
+  // au hasard au démarrage (#102). Un port de la CLI absent d'ici garderait sa valeur par défaut.
+  const ports = {};
+  let section = "";
+  for (const line of config.split("\n")) {
+    section = /^\[([\w.]+)\]$/.exec(line)?.[1] ?? section;
+    const [, key, value] = /^(\w*port) = (\d+)$/.exec(line) ?? [];
+    if (key) ports[`${section}.${key}`] = Number(value);
+  }
+  assert.deepEqual(ports, {
+    "api.port": 24321,
+    "db.port": 24322,
+    "db.shadow_port": 24320,
+    "db.pooler.port": 24329,
+    "studio.port": 24323,
+    "local_smtp.port": 24324,
+    "analytics.port": 24327,
+  });
   assert.match(read(dir, ".env.example"), /^NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$/m);
   assert.match(read(dir, ".env.example"), /\.env\.development\.local/);
   for (const rel of ["src/test/supabase-database.ts", "src/test/supabase-rls.test.ts", "e2e/supabase.spec.ts"]) {
@@ -976,7 +994,7 @@ test("supabase : fichiers du module, bloc .gitignore, exclusion Dependabot, puis
   assert.match(rules, /src\/test\/supabase-rls\.test\.ts/);
   assert.match(rules, /--grep @supabase/);
   // Ports de la plage éphémère de Linux : la base échoue au hasard au démarrage (#102).
-  assert.match(rules, /se prend sous 32768/);
+  assert.match(rules, /Tout port de `supabase\/config\.toml` reste sous 32768/);
   assert.match(read(dir, "CLAUDE.md"), /^@\.claude\/kit\/supabase\.md$/m);
   assert.deepEqual((await applyFromLock(dir)).written, []);
 });

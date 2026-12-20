@@ -18,14 +18,15 @@
 - La CLI Supabase est une devDependency en version exacte (ADR 0013 du kit) : elle fixe les images
   Docker de la base locale. Chaque montée passe par sa propre PR Dependabot, testée par le job
   `supabase`. Ne pas la monter au passage d'une autre tâche, ni lui ajouter de `^`.
-- Les ports par défaut de la CLI (54321 et suivants) sont les mêmes pour tous les projets : deux
-  bases locales ne tournent pas en même temps sur le poste. Changer les ports dans
-  `supabase/config.toml` (`[api] port`, `[db] port`…), ou arrêter l'autre base depuis son dossier,
-  après accord : ne jamais arrêter la base d'un autre projet sans le demander.
-- Un port changé dans `supabase/config.toml` se prend sous 32768 (24331 plutôt que 54331). À partir
-  de 32768, Linux prend ses ports pour les connexions sortantes (`ip_local_port_range`) : une base
-  qui y écoute échoue au hasard au démarrage (`address already in use`), en CI comme sur le poste.
-  Après le changement, l'URL de `.env.development.local` suit (`{{run}} db:status`).
+- Tout port de `supabase/config.toml` reste sous 32768. À partir de là, Linux prend ses ports pour
+  les connexions sortantes (`ip_local_port_range`) : une base qui y écoute échoue au hasard au
+  démarrage (`address already in use`), en CI comme sur le poste. Le kit écrit les ports par défaut
+  de la CLI moins 30000 (54321 → 24321) ; un port changé ou ajouté se prend lui aussi sous 32768.
+- Ces ports sont les mêmes pour tous les projets du kit : deux bases locales ne tournent pas en
+  même temps sur le poste. Décaler les ports de l'un des projets (24331 et suivants), ou arrêter
+  l'autre base depuis son dossier, après accord : ne jamais arrêter la base d'un autre projet sans
+  le demander. Après un changement de ports, l'URL de `.env.development.local` suit
+  (`{{run}} db:status`).
 
 ### La CLI et le projet hébergé
 
