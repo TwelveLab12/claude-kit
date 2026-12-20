@@ -80,8 +80,9 @@ argument-hint: "[+module] [-module] [node=<majeure>]"
      base locale d'un autre projet, ne pas l'arrêter : décaler les ports de `supabase/config.toml`,
      toujours sous 32768, ou demander. Sans Docker, donner ces deux commandes à l'utilisateur ;
    - un `supabase/config.toml` qui existe déjà n'est pas écrasé. S'il garde des ports à 32768 ou
-     plus (ceux de la CLI par défaut), le job `supabase` échouera au hasard : proposer ceux du kit
-     (`proposals`), puis mettre à jour l'URL de `.env.development.local` ;
+     plus (ceux de la CLI par défaut), le job `supabase` échouera au hasard, et `pnpm test` échoue
+     avec vitest (`supabase-ports.test.ts`) : proposer ceux du kit (`proposals`), puis mettre à jour
+     l'URL de `.env.development.local` ;
    - si `.env.local` contient des valeurs Supabase destinées à `pnpm dev`, proposer de les déplacer
      dans `.env.development.local` (`.claude/kit/playwright.md`) ;
    - un workflow propre au projet qui démarrait déjà Supabase (pilote) double le job `supabase` :

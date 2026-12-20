@@ -124,6 +124,35 @@ jobs:
           rm supabase/migrations/20000101000000_ensure_rls.sql supabase/migrations/20000101000100_secrets.sql
           rmdir --ignore-fail-on-non-empty supabase/migrations
 
+      # Module supabase, sans Docker (ADR 0015) : le test des ports doit détecter un port de la plage
+      # éphémère de Linux, et un port de la CLI retiré du fichier, qui reprendrait sa valeur par défaut.
+      - name: Le test des ports détecte un port hors de la règle
+        working-directory: ${{ runner.temp }}/canary
+        run: |
+          cp supabase/config.toml "$RUNNER_TEMP/config.toml"
+          sed -i 's/^port = 24321$/port = 54321/' supabase/config.toml
+          grep -qx "port = 54321" supabase/config.toml
+          if pnpm test > "$RUNNER_TEMP/ports.log" 2>&1; then
+            cat "$RUNNER_TEMP/ports.log"
+            echo "pnpm test passe alors que [api] port vaut 54321"
+            exit 1
+          fi
+          grep -q "ephemeral range of Linux" "$RUNNER_TEMP/ports.log" \
+            && grep -q "api.port" "$RUNNER_TEMP/ports.log" \
+            || { cat "$RUNNER_TEMP/ports.log"; exit 1; }
+          cp "$RUNNER_TEMP/config.toml" supabase/config.toml
+          grep -qx "port = 24327" supabase/config.toml
+          sed -i '/^port = 24327$/d' supabase/config.toml
+          if pnpm test > "$RUNNER_TEMP/ports.log" 2>&1; then
+            cat "$RUNNER_TEMP/ports.log"
+            echo "pnpm test passe alors que [analytics] port a été retiré"
+            exit 1
+          fi
+          grep -q "left to the CLI's default" "$RUNNER_TEMP/ports.log" \
+            && grep -q "analytics.port" "$RUNNER_TEMP/ports.log" \
+            || { cat "$RUNNER_TEMP/ports.log"; exit 1; }
+          cp "$RUNNER_TEMP/config.toml" supabase/config.toml
+
       # Les tests @supabase peuvent écrire : une URL qui n'est pas locale doit les faire échouer.
       - name: La spec @supabase refuse une base non locale
         working-directory: ${{ runner.temp }}/canary

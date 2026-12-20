@@ -982,9 +982,17 @@ test("supabase : fichiers du module, bloc .gitignore, exclusion Dependabot, puis
     "local_smtp.port": 24324,
     "analytics.port": 24327,
   });
+  // Le test des ports du projet exige ceux que le seed écrit : un port ajouté à l'un va dans l'autre.
+  const required = read(dir, "src/test/supabase-ports.test.ts").matchAll(/^ {2}"([\w.]+)",$/gm);
+  assert.deepEqual([...required].map((match) => match[1]), Object.keys(ports));
   assert.match(read(dir, ".env.example"), /^NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$/m);
   assert.match(read(dir, ".env.example"), /\.env\.development\.local/);
-  for (const rel of ["src/test/supabase-database.ts", "src/test/supabase-rls.test.ts", "e2e/supabase.spec.ts"]) {
+  for (const rel of [
+    "src/test/supabase-database.ts",
+    "src/test/supabase-rls.test.ts",
+    "src/test/supabase-ports.test.ts",
+    "e2e/supabase.spec.ts",
+  ]) {
     assert.ok(exists(dir, rel), rel);
   }
   assert.match(read(dir, "e2e/supabase.spec.ts"), /tag: "@supabase"/);
@@ -995,17 +1003,19 @@ test("supabase : fichiers du module, bloc .gitignore, exclusion Dependabot, puis
   assert.match(rules, /--grep @supabase/);
   // Ports de la plage éphémère de Linux : la base échoue au hasard au démarrage (#102).
   assert.match(rules, /Tout port de `supabase\/config\.toml` reste sous 32768/);
+  assert.match(rules, /`src\/test\/supabase-ports\.test\.ts` échoue sinon/);
   assert.match(read(dir, "CLAUDE.md"), /^@\.claude\/kit\/supabase\.md$/m);
   assert.deepEqual((await applyFromLock(dir)).written, []);
 });
 
 test("supabase : sans vitest ni playwright, ni test PGlite ni spec e2e ; sans le module, rien", async () => {
   const dir = await createProject(["core", "github-ci", "dependabot", "supabase"]);
-  for (const rel of ["src/test/supabase-database.ts", "e2e/supabase.spec.ts"]) {
+  for (const rel of ["src/test/supabase-database.ts", "src/test/supabase-ports.test.ts", "e2e/supabase.spec.ts"]) {
     assert.ok(!exists(dir, rel), rel);
   }
   const rules = read(dir, ".claude/kit/supabase.md");
-  assert.doesNotMatch(rules, /supabase-rls|@supabase/);
+  assert.doesNotMatch(rules, /supabase-rls|supabase-ports|@supabase/);
+  assert.match(rules, /reste sous 32768/);
   const without = await createProject(["core", "github-ci", "dependabot"]);
   assert.doesNotMatch(read(without, ".github/dependabot.yml"), /supabase/);
   assert.ok(!("supabase" in ciJobs(read(without, CI))));

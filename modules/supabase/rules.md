@@ -22,7 +22,9 @@
   les connexions sortantes (`ip_local_port_range`) : une base qui y écoute échoue au hasard au
   démarrage (`address already in use`), en CI comme sur le poste. Le kit écrit les ports par défaut
   de la CLI moins 30000 (54321 → 24321) ; un port changé ou ajouté se prend lui aussi sous 32768.
-- Ces ports sont les mêmes pour tous les projets du kit : deux bases locales ne tournent pas en
+{{#if vitest}}  `{{src}}test/supabase-ports.test.ts` échoue sinon, ou si un port que la CLI ouvre manque au
+  fichier : il y reprendrait sa valeur par défaut.
+{{/if}}- Ces ports sont les mêmes pour tous les projets du kit : deux bases locales ne tournent pas en
   même temps sur le poste. Décaler les ports de l'un des projets (24331 et suivants), ou arrêter
   l'autre base depuis son dossier, après accord : ne jamais arrêter la base d'un autre projet sans
   le demander. Après un changement de ports, l'URL de `.env.development.local` suit
