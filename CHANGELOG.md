@@ -2,6 +2,25 @@
 
 Chaque version est lue par `/claude-kit:sync` pour expliquer à un projet ce qui change.
 
+## 0.17.3 — 2026-12-20
+
+**Aucune action manuelle.** Avec le module `supabase`, le sync met à jour `.claude/kit/supabase.md`.
+Un `supabase/config.toml` modifié par le projet n'est pas écrasé : le sync propose les ports du kit.
+Un projet qui les reprend met à jour l'URL de `.env.development.local` (`pnpm db:status`).
+
+### Ports de la base Supabase locale sous 32768 (#102)
+
+- Le job `supabase` échouait parfois au démarrage de la base : `address already in use` sur un
+  port de la base (dnd-character-manager, 2 échecs sur une vingtaine de lancements). Les ports par
+  défaut de la CLI (54320 à 54329) sont dans la plage où Linux choisit le port des connexions
+  sortantes, 32768 à 60999 (`ip_local_port_range`). Vérifié en local : une connexion sortante
+  empêche d'ouvrir son port en écoute. Supposé : c'est ce qui occupait le port sur les runners.
+- `supabase/config.toml` (seed) écrit les ports de la CLI 3.6.0 moins 30000 : api 24321, db 24322,
+  shadow 24320, pooler 24329, studio 24323, Mailpit 24324, analytics 24327.
+- La règle : tout port de `config.toml` reste sous 32768, y compris quand un projet décale les
+  siens pour faire tourner deux bases à la fois. Les skills scaffold et sync suivent.
+- Test rapide : les ports du `config.toml` généré. Le canary démarre la base avec ces ports.
+
 ## 0.17.2 — 2026-12-20
 
 **Aucune action manuelle.** Avec le module `dependabot`, le sync met à jour `.github/dependabot.yml`
