@@ -6,9 +6,13 @@ Chaque version est lue par `/claude-kit:sync` pour expliquer à un projet ce qui
 
 **Aucune action manuelle.** Avec le module `supabase`, le sync met à jour `.claude/kit/supabase.md`.
 Un `supabase/config.toml` modifié par le projet n'est pas écrasé : le sync propose les ports du kit.
-Un projet qui les reprend met à jour l'URL de `.env.development.local` (`pnpm db:status`).
+Avec `vitest`, il ajoute `src/test/supabase-ports.test.ts`, ou le propose si le fichier existe. Un
+projet qui reprend les ports met à jour l'URL de `.env.development.local` (`pnpm db:status`).
 
-### Ports de la base Supabase locale sous 32768 (#102)
+Avec `+supabase` sur un `config.toml` qui garde les ports de la CLI (54321…), `pnpm test` échoue
+jusqu'à la reprise des ports proposés.
+
+### Ports de la base Supabase locale sous 32768 (#102, ADR 0015)
 
 - Le job `supabase` échouait parfois au démarrage de la base : `address already in use` sur un
   port de la base (dnd-character-manager, 2 échecs sur une vingtaine de lancements). Les ports par
@@ -19,7 +23,13 @@ Un projet qui les reprend met à jour l'URL de `.env.development.local` (`pnpm d
   shadow 24320, pooler 24329, studio 24323, Mailpit 24324, analytics 24327.
 - La règle : tout port de `config.toml` reste sous 32768, y compris quand un projet décale les
   siens pour faire tourner deux bases à la fois. Les skills scaffold et sync suivent.
-- Test rapide : les ports du `config.toml` généré. Le canary démarre la base avec ces ports.
+- Avec `vitest`, seed `src/test/supabase-ports.test.ts` : `pnpm test` échoue si un port de
+  `config.toml` est à 32768 ou plus, ou si un port que la CLI ouvre manque au fichier, où il
+  reprendrait sa valeur par défaut.
+- Test rapide : les ports du `config.toml` généré, alignés sur ceux qu'exige le test du projet.
+  Canary : le test du projet échoue avec `[api] port = 54321`, puis sans `[analytics] port`, et le
+  job Docker démarre la base avec ces ports.
+- Skill `audit` : un nouveau port de la CLI entre sous 32768 dans le seed et dans le test.
 
 ## 0.17.2 — 2026-12-20
 
