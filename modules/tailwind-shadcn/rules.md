@@ -14,3 +14,16 @@
   pour l'autre.
 - On peut modifier un composant généré, mais dans un commit dédié pour garder la trace de l'écart
   avec la version shadcn.
+
+### Styles
+
+- Une primitive de `ui/` avant un élément natif stylé. Une surcharge `className` répétée sur une
+  primitive devient une variante ou une taille cva (commit dédié).
+- Un motif de classes répété trois fois devient un composant, pas une constante ni un `@apply`
+  (`@utility` pour un utilitaire).
+- Classes conditionnelles avec `cn()`, jamais en template literal : les conflits n'y sont pas
+  fusionnés, et les deux classes restent.
+- Pas de valeur arbitraire quand un utilitaire ou un token existe : `rounded-lg`, pas
+  `rounded-[10px]`, qui ne suivrait pas `--radius`.{{#if a11y}}
+- Pas d'anneau de focus réécrit dans un composant ou une page : il vient du bloc claude-kit de
+  `globals.css`.{{/if}}

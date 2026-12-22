@@ -447,6 +447,35 @@ jobs:
           grep -q '^\.next/types/validator\.ts.*error TS2344' "$RUNNER_TEMP/typecheck.log" || { cat "$RUNNER_TEMP/typecheck.log"; exit 1; }
           rm -r src/app/canary-invalid
 
+      # noImplicitReturns (#76) : un `case` oublié dans un switch de rendu doit faire échouer
+      # typecheck. Le composant n'annote pas son retour : sans l'option, TypeScript en déduit
+      # `Element | undefined` et accepte. Le même switch complet doit passer.
+      - name: Le typecheck détecte un case oublié
+        working-directory: ${{ runner.temp }}/canary
+        run: |
+          cat > src/app/canary-switch.tsx <<'EOF'
+          type Sheet = { kind: "add" } | { kind: "edit"; id: string };
+
+          export function CanarySwitch({ sheet }: { sheet: Sheet }) {
+            switch (sheet.kind) {
+              case "add":
+                return <p>add</p>;
+              case "edit":
+                return <p>{sheet.id}</p>;
+            }
+          }
+          EOF
+          pnpm typecheck
+          sed -i '/case "edit":/,+1d' src/app/canary-switch.tsx
+          if grep -q 'case "edit"' src/app/canary-switch.tsx; then echo "Case non retiré"; exit 1; fi
+          if pnpm typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1; then
+            cat "$RUNNER_TEMP/typecheck.log"
+            echo "typecheck accepte un switch auquel il manque un case (noImplicitReturns, #76)"
+            exit 1
+          fi
+          grep -q '^src/app/canary-switch\.tsx.*error TS7030' "$RUNNER_TEMP/typecheck.log" || { cat "$RUNNER_TEMP/typecheck.log"; exit 1; }
+          rm src/app/canary-switch.tsx
+
       - name: Sync idempotent
         working-directory: ${{ runner.temp }}/canary
         run: |

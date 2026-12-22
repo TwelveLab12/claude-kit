@@ -34,8 +34,28 @@ doivent décrire l'exécution, pas la dernière version publiée.
 
 Strict : `strict`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`,
 `verbatimModuleSyntax` (imports de type toujours via `import type`),
-`forceConsistentCasingInFileNames`, `noFallthroughCasesInSwitch`. Ne jamais relâcher une option du
-`tsconfig.json` pour faire passer du code : corriger le code.
+`forceConsistentCasingInFileNames`, `noFallthroughCasesInSwitch`, `noImplicitReturns`. Ne jamais
+relâcher une option du `tsconfig.json` pour faire passer du code : corriger le code.
+
+- Un type vit chez son propriétaire : modèle dans le domaine, port à côté de son implémentation,
+  props au-dessus du composant, contrat d'un hook exporté par le hook. Pas de dossier `types/`
+  global ni de `foo.types.ts` ; un `types.ts` de feature seulement pour un type partagé sans
+  propriétaire.
+- Une forme d'objet écrite deux fois devient un type nommé : un type dupliqué diverge sans bruit.
+- `interface` pour une forme d'objet, `type` pour une union ou un alias ; pas d'`enum`, qui ajoute
+  du code à l'exécution (union de chaînes ou tuple `as const`).
+- Schéma zod et type écrit à la main : `satisfies z.ZodType<T>` sur le schéma, sinon rien ne les
+  relie.
+- Pas de `!` ni de `as` pour faire taire le compilateur : rétrécir le type.
+- Un `switch` ou une suite de `if` sur une union traite tous les cas, et `typecheck` échoue quand
+  l'union en gagne un :
+  - `switch` dont chaque `case` retourne une valeur : pas de `default`, il cacherait le cas oublié
+    à `noImplicitReturns` ;
+  - `switch` qui ne retourne rien : `default: value satisfies never;` ;
+  - suite de `if` : `sheet.kind satisfies "edit";` avant le dernier `return`, qui prendrait sinon
+    tout nouveau cas sans que `noImplicitReturns` le voie.
+- Un texte qui doit être identique à deux endroits (nom, clé, cible de focus) vient d'une constante
+  ou d'un type : TypeScript ne voit pas deux chaînes qui divergent.
 
 Garder `.next/dev/types` dans `exclude`. `next dev` y écrit des types qui restent après l'arrêt du
 serveur et peuvent être faux : route supprimée depuis (vercel/next.js#96620), imports inutilisés
