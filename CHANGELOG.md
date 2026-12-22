@@ -2,6 +2,46 @@
 
 Chaque version est lue par `/claude-kit:sync` pour expliquer à un projet ce qui change.
 
+## 0.18.0 — 2026-12-22
+
+**Action possible : `typecheck` devient plus strict.** Le sync met à jour `.claude/kit/core.md` et,
+avec `tailwind-shadcn`, `.claude/kit/tailwind-shadcn.md`. Pour `tsconfig.json` :
+
+- **intact** (tel que le kit l'a écrit) : le sync y ajoute `"noImplicitReturns": true` ;
+- **modifié par le projet** : le sync ne l'écrit pas, il propose la version du kit, une seule fois
+  (le sync suivant n'en parle plus). Ajouter la ligne `"noImplicitReturns": true` à la main suffit,
+  en gardant ses propres réglages.
+
+Lancer ensuite `pnpm typecheck` et corriger les erreurs TS7030, sans retirer l'option.
+
+### `noImplicitReturns` dans le `tsconfig.json` (#76, ADR 0012)
+
+- Un `case` oublié dans un `switch` de rendu fait échouer `typecheck`. Sans l'option, TypeScript
+  déduit `Element | undefined` et accepte.
+- L'option refuse aussi un `useEffect` qui ne retourne son nettoyage que dans une branche : sortir
+  d'abord (`if (!open) return;`), puis retourner le nettoyage.
+- Elle ne voit ni un `switch` qui a un `default`, ni un `switch` qui ne retourne rien, ni une suite
+  de `if` : les règles demandent alors `satisfies`.
+- Mesuré le 22/12/2026 : aucune erreur sur workout-manager (`09d53fa`) ni sur dnd-character-manager
+  (`cb66e02`).
+
+### Règles de types (`core`) et de styles (`tailwind-shadcn`) (#76, ADR 0012)
+
+- Types : chaque type chez son propriétaire, forme écrite deux fois nommée, `interface` ou `type`,
+  pas d'`enum`, `satisfies z.ZodType<T>`, pas de `!` ni de `as` pour faire taire le compilateur.
+- Unions : un `switch` ou une suite de `if` traite tous les cas, et `typecheck` échoue quand l'union
+  en gagne un.
+- Textes : un texte identique à deux endroits vient d'une constante ou d'un type.
+- Styles : une primitive de `ui/` avant un élément natif stylé, variante cva pour une surcharge
+  répétée, composant pour un motif répété trois fois, `cn()` pour les classes conditionnelles, pas
+  de valeur arbitraire quand un token existe. Avec `a11y`, pas d'anneau de focus réécrit.
+- Ces règles valent pour le code écrit ou modifié : aucun nettoyage du code existant n'est demandé.
+
+### Tests et canary
+
+- Test rapide : l'option est écrite dans un `tsconfig.json` intact et proposée s'il est modifié.
+- Canary : `typecheck` passe sur un `switch` complet et échoue (TS7030) quand on retire un `case`.
+
 ## 0.17.3 — 2026-12-20
 
 **Aucune action manuelle.** Avec le module `supabase`, le sync met à jour `.claude/kit/supabase.md`.
