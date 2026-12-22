@@ -476,6 +476,28 @@ test("F5 : modifié des deux côtés → écart ou proposition, rien d'écrasé 
   ]);
 });
 
+// #76 : le canary vérifie que typecheck échoue sur un switch incomplet ; ici, que l'option atteint
+// un projet équipé avant elle.
+test("core : noImplicitReturns, écrit dans un tsconfig.json intact (F3), proposé s'il est modifié (F5)", async () => {
+  const dir = await createProject();
+  const kitTsconfig = read(dir, TSCONFIG);
+  const previous = kitTsconfig.replace(/^ *"noImplicitReturns": true,\n/m, "");
+  assert.notEqual(previous, kitTsconfig);
+  writeIn(dir, TSCONFIG, previous);
+  editJson(dir, BASE, (base) => (base.files[TSCONFIG] = previous));
+  assert.ok((await applyFromLock(dir)).written.includes(TSCONFIG));
+  assert.equal(read(dir, TSCONFIG), kitTsconfig);
+
+  const custom = previous.replace('"exclude": ["node_modules", ', '"exclude": ["node_modules", "src/sw", ');
+  assert.notEqual(custom, previous);
+  writeIn(dir, TSCONFIG, custom);
+  editJson(dir, BASE, (base) => (base.files[TSCONFIG] = previous));
+  const report = await applyFromLock(dir);
+  assert.equal(read(dir, TSCONFIG), custom);
+  assert.deepEqual(cases(report.proposals), [{ file: TSCONFIG, case: "F5" }]);
+  assert.equal(fs.readFileSync(report.proposals[0].proposal, "utf8"), kitTsconfig);
+});
+
 test("F6 : supprimé par le projet → pas recréé, le managed est signalé", async () => {
   const dir = await createProject();
   for (const rel of [CI, TSCONFIG]) fs.rmSync(path.join(dir, rel));
